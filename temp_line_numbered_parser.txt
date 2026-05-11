@@ -1,0 +1,165 @@
+ 341: // ══════════════════════════════════════════════════════════════════════════
+ 342: //  EXPRESSION PARSERS
+ 343: // ══════════════════════════════════════════════════════════════════════════
+ 344: 
+ 345: ExprPtr Parser::parseExpr()       { return parseLogical(); }
+ 346: 
+ 347: ExprPtr Parser::parseLogical() {
+ 348:     ExprPtr left = parseComparison();
+ 349:     while (check(TokenType::TOK_AND) || check(TokenType::TOK_OR)) {
+ 350:         string op = current().lexeme;
+ 351:         int ln = current().line;
+ 352:         pos_++;
+ 353:         ExprPtr right = parseComparison();
+ 354:         left = Expr::makeBinary(op, move(left), move(right), ln);
+ 355:     }
+ 356:     return left;
+ 357: }
+ 358: 
+ 359: ExprPtr Parser::parseComparison() {
+ 360:     ExprPtr left = parseTerm();
+ 361:     while (check(TokenType::TOK_EQ)  || check(TokenType::TOK_NEQ) ||
+ 362:            check(TokenType::TOK_LT)  || check(TokenType::TOK_GT)  ||
+ 363:            check(TokenType::TOK_LE)  || check(TokenType::TOK_GE))
+ 364:     {
+ 365:         string op = current().lexeme;
+ 366:         int ln = current().line;
+ 367:         pos_++;
+ 368:         ExprPtr right = parseTerm();
+ 369:         left = Expr::makeBinary(op, move(left), move(right), ln);
+ 370:     }
+ 371:     return left;
+ 372: }
+ 373: 
+ 374: ExprPtr Parser::parseTerm() {
+ 375:     ExprPtr left = parseFactor();
+ 376:     while (check(TokenType::TOK_PLUS) || check(TokenType::TOK_MINUS)) {
+ 377:         string op = current().lexeme;
+ 378:         int ln = current().line;
+ 379:         pos_++;
+ 380:         ExprPtr right = parseFactor();
+ 381:         left = Expr::makeBinary(op, move(left), move(right), ln);
+ 382:     }
+ 383:     return left;
+ 384: }
+ 385: 
+ 386: ExprPtr Parser::parseFactor() {
+ 387:     ExprPtr left = parseUnary();
+ 388:     while (check(TokenType::TOK_STAR) || check(TokenType::TOK_SLASH) || check(TokenType::TOK_MOD)) {
+ 389:         string op = current().lexeme;
+ 390:         int ln = current().line;
+ 391:         pos_++;
+ 392:         ExprPtr right = parseUnary();
+ 393:         left = Expr::makeBinary(op, move(left), move(right), ln);
+ 394:     }
+ 395:     return left;
+ 396: }
+ 397: 
+ 398: ExprPtr Parser::parseUnary() {
+ 399:     if (check(TokenType::TOK_MINUS)) {
+ 400:         int ln = current().line; pos_++;
+ 401:         return Expr::makeUnary("-", parseUnary(), ln);
+ 402:     }
+ 403:     if (check(TokenType::TOK_NOT)) {
+ 404:         int ln = current().line; pos_++;
+ 405:         return Expr::makeUnary("not", parseUnary(), ln);
+ 406:     }
+ 407:     return parsePrimary();
+ 408: }
+ 409: 
+ 410: ExprPtr Parser::parsePrimary() {
+ 411:     // Number literal
+ 412:     if (check(TokenType::TOK_NUMBER)) {
+ 413:         int val = stoi(current().lexeme);
+ 414:         int ln  = current().line;
+ 415:         pos_++;
+ 416:         return Expr::makeNumber(val, ln);
+ 417:     }
+ 418:     // Bool literals
+ 419:     if (match(TokenType::TOK_TRUE))  return Expr::makeBool(true,  tokens_[pos_-1].line);
+ 420:     if (match(TokenType::TOK_FALSE)) return Expr::makeBool(false, tokens_[pos_-1].line);
+ 421:     if (match(TokenType::TOK_STRING)) return Expr::makeString(tokens_[pos_-1].lexeme, tokens_[pos_-1].line);
+ 422: 
+ 423:     // Identifier or function call
+ 424:     if (check(TokenType::TOK_IDENT)) {
+ 425:         string n = current().lexeme;
+ 426:         int ln = current().line;
+ 427:         pos_++;
+ 428: 
+ 429:         ExprPtr expr = Expr::makeIdent(n, ln);
+ 430: 
+ 431:         // Parse postfix operations: function calls `(...)` or member access `.prop`
+ 432:         while (true) {
+ 433:             if (check(TokenType::TOK_LPAREN)) {
+ 434:                 if (expr->kind != ExprKind::Ident && expr->kind != ExprKind::MemberAccess)
+ 435:                     throw ParseError("Invalid function call base", current().line);
+ 436:                 pos_++; // consume '('
+ 437:                 vector<ExprPtr> args;
+ 438:                 if (!check(TokenType::TOK_RPAREN)) {
+ 439:                     args.push_back(parseExpr());
+ 440:                     while (match(TokenType::TOK_COMMA)) {
+ 441:                         args.push_back(parseExpr());
+ 442:                     }
+ 443:                 }
+ 444:                 consume(TokenType::TOK_RPAREN, "Expected ')' after arguments");
+ 445:                 // The name would technically be wrong here if calling `data.method()`, 
+ 446:                 // but since it's a subset without methods, we only allow `ident()`
+ 447:                 if (expr->kind == ExprKind::Ident) {
+ 448:                     expr = Expr::makeFuncCall(expr->name, move(args), ln);
+ 449:                 } else {
+ 450:                     throw ParseError("Method calls not supported in subset", current().line);
+ 451:                 }
+ 452:             } else if (match(TokenType::TOK_DOT)) {
+ 453:                 Token prop = consume(TokenType::TOK_IDENT, "Expected property name after '.'");
+ 454:                 expr = Expr::makeMemberAccess(move(expr), prop.lexeme, current().line);
+ 455:             } else if (match(TokenType::TOK_LBRACKET)) {
+ 456:                 ExprPtr idx = parseExpr();
+ 457:                 consume(TokenType::TOK_RBRACKET, "Expected ']' after array index");
+ 458:                 expr = Expr::makeArrayIndex(move(expr), move(idx), current().line);
+ 459:             } else {
+ 460:                 break;
+ 461:             }
+ 462:         }
+ 463:         return expr;
+ 464:     }
+ 465:     // Array or Struct literal
+ 466:     if (match(TokenType::TOK_LBRACE)) {
+ 467:         int ln = tokens_[pos_-1].line;
+ 468:         
+ 469:         // Empty literal
+ 470:         if (check(TokenType::TOK_RBRACE)) {
+ 471:             pos_++;
+ 472:             return Expr::makeArrayLiteral({}, ln);
+ 473:         }
+ 474: 
+ 475:         // Peek to see if it's a struct literal: { ident : ... }
+ 476:         if (check(TokenType::TOK_IDENT) && peek(1).type == TokenType::TOK_COLON) {
+ 477:             vector<string> names;
+ 478:             vector<ExprPtr> values;
+ 479:             do {
+ 480:                 names.push_back(consume(TokenType::TOK_IDENT, "Expected field name").lexeme);
+ 481:                 consume(TokenType::TOK_COLON, "Expected ':' after field name");
+ 482:                 values.push_back(parseExpr());
+ 483:             } while (match(TokenType::TOK_COMMA));
+ 484:             consume(TokenType::TOK_RBRACE, "Expected '}' closing struct literal");
+ 485:             return Expr::makeStructLiteral(move(names), move(values), ln);
+ 486:         } else {
+ 487:             // Array literal
+ 488:             vector<ExprPtr> elements;
+ 489:             do {
+ 490:                 elements.push_back(parseExpr());
+ 491:             } while (match(TokenType::TOK_COMMA));
+ 492:             consume(TokenType::TOK_RBRACE, "Expected '}' closing array literal");
+ 493:             return Expr::makeArrayLiteral(move(elements), ln);
+ 494:         }
+ 495:     }
+ 496:     // Grouped expression
+ 497:     if (match(TokenType::TOK_LPAREN)) {
+ 498:         ExprPtr e = parseExpr();
+ 499:         consume(TokenType::TOK_RPAREN, "Expected ')' after expression");
+ 500:         return e;
+ 501:     }
+ 502: 
+ 503:     throw ParseError(
+ 504:         "Expected expression, got '" + current().lexeme + "'", current().line);
+ 505: }

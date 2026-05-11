@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Luau Compiler GUI</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Fira+Code&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    
+    <!-- Load Monaco Editor via CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js"></script>
+</head>
+<body>
+    <div class="background-blobs">
+        <div class="blob blob1"></div>
+        <div class="blob blob2"></div>
+    </div>
+    
+    <div class="container glass">
+        <header>
+            <h1>Luau Sub-Compiler Experience</h1>
+            <p>ABC Tech Embedded Environment</p>
+        </header>
+
+        <div class="main-content">
+            <div class="editor-section">
+                <div class="section-header">
+                    <h2>Source Code <span class="badge">.luau</span></h2>
+                    <button id="compileBtn" class="primary-btn">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                        Compile Code
+                    </button>
+                </div>
+                <!-- Premium Monaco Editor Container -->
+                <div id="editor-container"></div>
+                <!-- Fallback Textarea for offline use -->
+                <textarea id="fallback-editor" class="code-font" style="display:none; width:100%; height:100%; background:transparent; border:none; color:#e2e8f0; padding:1.5rem; resize:none; outline:none; line-height:1.6;">local x : int = 10
+local y : bool = true
+
+if x > 5 then
+   print(x)
+end</textarea>
+            </div>
+
+            <div class="output-section">
+                <div class="section-header">
+                    <h2>Terminal Output</h2>
+                    <div class="status-indicator" id="compileStatus">Ready</div>
+                </div>
+                <pre id="outputConsole" class="code-font">Waiting for compilation...</pre>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
